@@ -229,7 +229,14 @@ fun PodControlApp() {
         while (true) {
 
             permissionGranted = checkPermission()
-
+item {
+    PodControlPanel(
+        connected = devices.any {
+            it.name == "@" && it.connected
+        },
+        active = active
+    )
+}
             if (!permissionGranted) {
 
                 devices = emptyList()
