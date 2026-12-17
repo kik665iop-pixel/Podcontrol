@@ -718,3 +718,533 @@ private fun StatusRow(
         )
     }
 }
+@SuppressLint("MissingPermission")
+@Composable
+private fun PodControlPanel(
+    connected: Boolean,
+    active: Boolean
+) {
+    val context = LocalContext.current
+
+    val audio = remember {
+        context.getSystemService(
+            Context.AUDIO_SERVICE
+        ) as android.media.AudioManager
+    }
+
+    val manager = remember {
+        context.getSystemService(
+            Context.BLUETOOTH_SERVICE
+        ) as BluetoothManager
+    }
+
+    var scanning by remember {
+        mutableStateOf(false)
+    }
+
+    var batteryA by remember {
+        mutableStateOf("--")
+    }
+
+    var batteryB by remember {
+        mutableStateOf("--")
+    }
+
+    var batteryCase by remember {
+        mutableStateOf("--")
+    }
+
+    var batteryStatus by remember {
+        mutableStateOf("Откройте крышку кейса")
+    }
+
+    var volume by remember {
+        mutableIntStateOf(
+            audio.getStreamVolume(
+                android.media.AudioManager.STREAM_MUSIC
+            )
+        )
+    }
+
+    val maxVolume = audio.getStreamMaxVolume(
+        android.media.AudioManager.STREAM_MUSIC
+    ).coerceAtLeast(1)
+
+    fun mediaKey(code: Int) {
+        runCatching {
+            audio.dispatchMediaKeyEvent(
+                android.view.KeyEvent(
+                    android.view.KeyEvent.ACTION_DOWN,
+                    code
+                )
+            )
+
+            audio.dispatchMediaKeyEvent(
+                android.view.KeyEvent(
+                    android.view.KeyEvent.ACTION_UP,
+                    code
+                )
+            )
+        }
+    }
+
+    fun changeVolume(direction: Int) {
+        runCatching {
+            audio.adjustStreamVolume(
+                android.media.AudioManager.STREAM_MUSIC,
+                direction,
+                android.media.AudioManager.FLAG_SHOW_UI
+            )
+
+            volume = audio.getStreamVolume(
+                android.media.AudioManager.STREAM_MUSIC
+            )
+        }
+    }
+
+    LaunchedEffect(active) {
+        if (active) {
+            while (true) {
+                volume = audio.getStreamVolume(
+                    android.media.AudioManager.STREAM_MUSIC
+                )
+                delay(1000)
+            }
+        }
+    }
+
+    val scanPermission =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                scanning = true
+            } else {
+                batteryStatus =
+                    "Нет разрешения на поиск Bluetooth"
+            }
+        }
+
+    fun batteryValue(value: Int): String {
+        return if (value in 0..10) {
+            "${value * 10}%"
+        } else {
+            "--"
+        }
+    }
+
+    LaunchedEffect(scanning, active, connected) {
+
+        if (!active || !connected) {
+            scanning = false
+            return@LaunchedEffect
+        }
+
+        if (!scanning) return@LaunchedEffect
+
+        batteryA = "--"
+        batteryB = "--"
+        batteryCase = "--"
+
+        batteryStatus = "Поиск данных батареи…"
+
+        val scanner = runCatching {
+            manager.adapter?.bluetoothLeScanner
+        }.getOrNull()
+
+        if (scanner == null) {
+            batteryStatus = "Сканер Bluetooth недоступен"
+            scanning = false
+            return@LaunchedEffect
+        }
+
+        var found = false
+        var failed = false
+        var bestSignal = -127
+        var running = true
+
+        val callback =
+            object : android.bluetooth.le.ScanCallback() {
+
+                override fun onScanResult(
+                    callbackType: Int,
+                    result: android.bluetooth.le.ScanResult
+                ) {
+                    if (!running) return
+
+                    val data = result.scanRecord
+                        ?.getManufacturerSpecificData(0x004C)
+                        ?: return
+
+                    if (data.size < 27) return
+
+                    val type = data[0].toInt() and 255
+                    val length = data[1].toInt() and 255
+
+                    if (type != 7 || length != 25) return
+
+                    if (result.rssi < bestSignal) return
+
+                    val buds = data[6].toInt() and 255
+                    val caseData = data[7].toInt() and 255
+
+                    val first = buds and 15
+                    val second = (buds shr 4) and 15
+                    val caseLevel = caseData and 15
+
+                    if (
+                        first !in 0..10 &&
+                        second !in 0..10 &&
+                        caseLevel !in 0..10
+                    ) return
+
+                    bestSignal = result.rssi
+
+                    batteryA = batteryValue(first)
+                    batteryB = batteryValue(second)
+                    batteryCase = batteryValue(caseLevel)
+
+                    found = true
+
+                    batteryStatus =
+                        "Возможные данные AirPods рядом"
+                }
+
+                override fun onScanFailed(errorCode: Int) {
+                    if (!running) return
+
+                    failed = true
+                    batteryStatus =
+                        "Ошибка Bluetooth: $errorCode"
+
+                    scanning = false
+                }
+            }
+
+        try {
+            scanner.startScan(callback)
+
+            delay(15000)
+
+            if (!found && !failed) {
+                batteryStatus =
+                    "Данные не обнаружены. Откройте кейс рядом с телефоном."
+            }
+
+        } catch (_: SecurityException) {
+            batteryStatus =
+                "Проверьте разрешения Bluetooth"
+
+        } catch (_: IllegalStateException) {
+            batteryStatus =
+                "Bluetooth недоступен"
+
+        } finally {
+            running = false
+
+            runCatching {
+                scanner.stopScan(callback)
+            }
+
+            scanning = false
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement =
+            Arrangement.spacedBy(16.dp)
+    ) {
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = Panel
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement =
+                    Arrangement.spacedBy(15.dp)
+            ) {
+
+                Text(
+                    text = "Мои AirPods 4",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 22.sp
+                )
+
+                Text(
+                    text = if (connected)
+                        "● @ подключены"
+                    else
+                        "○ @ не подключены",
+                    color = if (connected) Green else Gray
+                )
+
+                HorizontalDivider(
+                    color = Color(0xFF353538)
+                )
+
+                Text(
+                    text = "Заряд • Экспериментально",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement =
+                        Arrangement.SpaceEvenly
+                ) {
+                    BatteryTile("A", batteryA)
+                    BatteryTile("B", batteryB)
+                    BatteryTile("Кейс", batteryCase)
+                }
+
+                Text(
+                    text = batteryStatus,
+                    color = Gray,
+                    fontSize = 14.sp
+                )
+
+                if (scanning) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Green
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        if (scanning) {
+                            scanning = false
+                            batteryStatus = "Поиск остановлен"
+                        } else {
+                            val permission =
+                                Manifest.permission.BLUETOOTH_SCAN
+
+                            if (
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    permission
+                                ) == PackageManager.PERMISSION_GRANTED
+                            ) {
+                                scanning = true
+                            } else {
+                                scanPermission.launch(permission)
+                            }
+                        }
+                    },
+                    enabled = connected,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(15.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Blue
+                    )
+                ) {
+                    Text(
+                        text = if (scanning)
+                            "Остановить поиск"
+                        else
+                            "Проверить заряд",
+                        color = Color.White
+                    )
+                }
+
+                Text(
+                    text = "Данные приблизительные. Источник сигнала не подтверждён.",
+                    color = Gray,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = Panel
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment =
+                    Alignment.CenterHorizontally,
+                verticalArrangement =
+                    Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = "Управление музыкой",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement =
+                        Arrangement.SpaceEvenly,
+                    verticalAlignment =
+                        Alignment.CenterVertically
+                ) {
+
+                    IconButton(
+                        onClick = {
+                            mediaKey(
+                                android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                            )
+                        },
+                        modifier = Modifier.size(62.dp)
+                    ) {
+                        Text(
+                            "⏮",
+                            color = Color.White,
+                            fontSize = 32.sp
+                        )
+                    }
+
+                    FilledIconButton(
+                        onClick = {
+                            mediaKey(
+                                android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                            )
+                        },
+                        modifier = Modifier.size(74.dp),
+                        colors = IconButtonDefaults
+                            .filledIconButtonColors(
+                                containerColor = Blue
+                            )
+                    ) {
+                        Text(
+                            "⏯",
+                            color = Color.White,
+                            fontSize = 34.sp
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            mediaKey(
+                                android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+                            )
+                        },
+                        modifier = Modifier.size(62.dp)
+                    ) {
+                        Text(
+                            "⏭",
+                            color = Color.White,
+                            fontSize = 32.sp
+                        )
+                    }
+                }
+
+                HorizontalDivider(
+                    color = Color(0xFF353538)
+                )
+
+                Text(
+                    text = "Громкость: ${volume * 100 / maxVolume}%",
+                    color = Color.White,
+                    fontSize = 17.sp
+                )
+
+                Slider(
+                    value = volume.toFloat(),
+                    onValueChange = { value ->
+                        runCatching {
+                            audio.setStreamVolume(
+                                android.media.AudioManager.STREAM_MUSIC,
+                                value.toInt(),
+                                0
+                            )
+
+                            volume = audio.getStreamVolume(
+                                android.media.AudioManager.STREAM_MUSIC
+                            )
+                        }
+                    },
+                    valueRange = 0f..maxVolume.toFloat(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement =
+                        Arrangement.spacedBy(12.dp)
+                ) {
+
+                    Button(
+                        onClick = {
+                            changeVolume(
+                                android.media.AudioManager.ADJUST_LOWER
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("−", fontSize = 25.sp)
+                    }
+
+                    Button(
+                        onClick = {
+                            changeVolume(
+                                android.media.AudioManager.ADJUST_RAISE
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("+", fontSize = 25.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatteryTile(
+    title: String,
+    value: String
+) {
+    val percent = value
+        .removeSuffix("%")
+        .toIntOrNull()
+
+    val batteryColor = when {
+        percent == null -> Gray
+        percent <= 20 -> Color(0xFFFF453A)
+        percent <= 40 -> Color(0xFFFFD60A)
+        else -> Green
+    }
+
+    Column(
+        horizontalAlignment =
+            Alignment.CenterHorizontally,
+        verticalArrangement =
+            Arrangement.spacedBy(8.dp)
+    ) {
+
+        Text(
+            text = if (title == "Кейс") "🔋" else "🎧",
+            fontSize = 32.sp
+        )
+
+        Text(
+            text = title,
+            color = Gray,
+            fontSize = 14.sp
+        )
+
+        Text(
+            text = value,
+            color = batteryColor,
+            fontWeight = FontWeight.Bold,
+            fontSize = 23.sp
+        )
+    }
+}
