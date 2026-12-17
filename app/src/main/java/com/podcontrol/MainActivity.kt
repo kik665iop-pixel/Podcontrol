@@ -228,15 +228,8 @@ fun PodControlApp() {
 
         while (true) {
 
-            permissionGranted = checkPermission()
-item {
-    PodControlPanel(
-        connected = devices.any {
-            it.name == "@" && it.connected
-        },
-        active = active
-    )
-}
+          permissionGranted = checkPermission ()
+
             if (!permissionGranted) {
 
                 devices = emptyList()
@@ -361,7 +354,14 @@ item {
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-
+item {
+    PodControlPanel(
+        connected = devices.any {
+            it.name == "@" && it.connected
+        },
+        active = active
+    )
+}
         item {
 
             Spacer(Modifier.height(10.dp))
