@@ -278,13 +278,10 @@ fun PodControlApp() {
                                 device.address in
                                     connectedAddresses
 
-                            val playing =
-                                connected &&
-                                runCatching {
-                                    audioProfile
-                                        ?.isA2dpPlaying(device)
-                                        == true
-                                }.getOrDefault(false)
+                            val playing = connected && runCatching {
+    audioProfile?.isA2dpPlaying(device) == true
+}.getOrDefault(false)
+                        
 
                             PodDevice(
                                 name = deviceName,
