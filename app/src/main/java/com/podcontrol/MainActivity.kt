@@ -1271,3 +1271,10 @@ private fun BatteryTile(
         )
     }
 }
+val hex = data.joinToString(" ") {
+    "%02X".format(it.toInt() and 0xFF)
+}
+
+batteryStatus =
+    "Тип: $lastType | Размер: $lastSize\n$hex"
+lastSize = data.size
