@@ -859,6 +859,10 @@ private fun PodControlPanel(
         }
 
         var found = false
+var totalBLE = 0
+var totalApple = 0
+var lastSize = 0
+var lastType = -1
         var failed = false
         var bestSignal = -127
         var running = true
@@ -872,11 +876,26 @@ private fun PodControlPanel(
                 ) {
                     if (!running) return
 
-                    val data = result.scanRecord
-                        ?.getManufacturerSpecificData(0x004C)
-                        ?: return
+                    totalBLE++
 
-                    if (data.size < 27) return
+val data = result.scanRecord
+    ?.getManufacturerSpecificData(0x004C)
+    ?: return
+
+totalApple++
+lastSize = data.size
+
+if (data.isNotEmpty()) {
+    lastType = data[0].toInt() and 255
+}
+
+if (!found) {
+    batteryStatus =
+        "BLE: $totalBLE | Apple: $totalApple\n" +
+        "Размер: $lastSize | Тип: $lastType"
+}
+
+if (data.size < 27) return
 
                     val type = data[0].toInt() and 255
                     val length = data[1].toInt() and 255
@@ -927,8 +946,12 @@ private fun PodControlPanel(
             delay(15000)
 
             if (!found && !failed) {
-                batteryStatus =
-                    "Данные не обнаружены. Откройте кейс рядом с телефоном."
+    batteryStatus =
+        "Диагностика завершена\n" +
+        "Сигналы BLE: $totalBLE\n" +
+        "Пакеты Apple: $totalApple\n" +
+        "Размер пакета: $lastSize\n" +
+        "Тип пакета: $lastType"
             }
 
         } catch (_: SecurityException) {
