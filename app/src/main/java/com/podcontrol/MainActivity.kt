@@ -884,7 +884,12 @@ val data = result.scanRecord
 
 totalApple++
 lastSize = data.size
+val hex = data.joinToString(" ") {
+    "%02X".format(it.toInt() and 0xFF)
+}
 
+batteryStatus =
+    "Тип: $lastType | Размер: $lastSize\n$hex"
 if (data.isNotEmpty()) {
     lastType = data[0].toInt() and 255
 }
